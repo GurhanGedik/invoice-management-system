@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>e-Belge Yönetim Paneli</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════
+     GİRİŞ EKRANI
+════════════════════════════════════════════════ -->
+<div id="loginScreen">
+  <div class="loginCard">
+    <h1>🧾 e-Belge Paneli</h1>
+    <p>Devam etmek için giriş yapın</p>
+
+    <div id="loginAlert"></div>
+
+    <div class="formGroup">
+      <label>E-posta Adresi</label>
+      <input type="email" id="emailInput" placeholder="admin@firma.com" value="admin@firma.com">
+    </div>
+
+    <div class="formGroup">
+      <label>Şifre</label>
+      <input type="password" id="passwordInput" placeholder="••••••••" value="password123">
+    </div>
+
+    <button class="btnPrimary" onclick="handleLogin()">Giriş Yap</button>
+
+    <div class="loginHint">
+      <strong>Demo Hesap:</strong><br>
+      admin@firma.com / password123<br>
+      muhasebe@firma.com / password123
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════
+     ANA PANEL
+════════════════════════════════════════════════ -->
+<div id="dashboard">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="headerLeft">
+      <div class="logo">🧾 <span>e-Belge</span> Yönetim Paneli</div>
+    </div>
+    <div style="display:flex;gap:.75rem;align-items:center">
+      <div class="userBadge">
+        <div class="avatar" id="userAvatar">A</div>
+        <span id="userName">Kullanıcı</span>
+        <span style="background:#2563eb22;color:#60a5fa;padding:.1rem .45rem;border-radius:4px;font-size:.72rem;font-weight:700" id="userRole">admin</span>
+      </div>
+      <button class="btnLogout" onclick="handleLogout()">Çıkış</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+      <div class="navLabel">Ana Menü</div>
+      <div class="navItem active" onclick="switchTab('ozet')" id="nav-ozet">
+        <span class="icon">📊</span> Genel Özet
+      </div>
+      <div class="navItem" onclick="switchTab('alis')" id="nav-alis">
+        <span class="icon">📥</span> Alış Faturaları
+      </div>
+      <div class="navItem" onclick="switchTab('satis')" id="nav-satis">
+        <span class="icon">📤</span> Satış Faturaları
+      </div>
+
+      <div class="navLabel" style="margin-top:1rem">Araçlar</div>
+      <div class="navItem" onclick="switchTab('api')">
+        <span class="icon">🔌</span> API Test
+      </div>
+    </nav>
+
+    <!-- İçerik -->
+    <main class="content" id="mainContent">
+      <div class="loading"><div class="spinner"></div>Yükleniyor...</div>
+    </main>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════════════════════════
+   JAVASCRIPT MODÜLÜ
+   
+   Bu dosya üç katmana ayrılmıştır:
+   1. ApiClient  → Backend ile HTTP iletişimi
+   2. Auth       → Oturum yönetimi
+   3. UI         → Arayüz render ve etkileşim
+════════════════════════════════════════════════════════════════ */
+
+// ── 1. API İSTEMCİSİ ─────────────────────────────────────────────────────────
+// Tüm API çağrıları bu nesne üzerinden yapılır.
+// Base URL'yi kendi sunucunuza göre güncelleyin.
+const API_BASE = '/api/v1';
+
+const ApiClient = {
+  // ─ Token Yönetimi ─────────────────────────────────────────────────────────
+  getToken()       { return localStorage.getItem('access_token'); },
+  setToken(t)      { localStorage.setItem('access_token', t); },
+  removeToken()    { localStorage.removeItem('access_token'); localStorage.removeItem('user_data'); },
+  getUser()        { return JSON.parse(localStorage.getItem('user_data') || 'null'); },
+  setUser(u)       { localStorage.setItem('user_data', JSON.stringify(u)); },
+
+  /**
+   * Genel HTTP istek metodu
+   * @param {string} endpoint  - API path (/auth/login gibi)
+   * @param {string} method    - HTTP metodu
+   * @param {object} body      - İstek gövdesi (POST/PUT için)
+   * @returns {Promise<object>} Parsed JSON yanıt
+   */
+  async request(endpoint, method = 'GET', body = null) {
+    const headers = { 'Content-Type': 'application/json' };
+
+    // Authorization header'ına JWT token ekle
+    const token = this.getToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const options = { method, headers };
+
+    // GET dışındaki isteklerde body gönder
+    if (body && method !== 'GET') {
+      options.body = JSON.stringify(body);
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}${endpoint}`, options);
+      const data = await res.json();
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      // Network hatası (sunucu kapalı, CORS vb.)
+      return { ok: false, status: 0, data: { mesaj: 'Sunucuya bağlanılamadı. Demo modunda çalışılıyor.' } };
+    }
+  },
+
+  // ─ Auth Endpoint'leri ─────────────────────────────────────────────────────
+  login: (email, password)     => ApiClient.request('/auth/login',   'POST', { email, password }),
+  refresh: (refreshToken)      => ApiClient.request('/auth/refresh', 'POST', { refresh_token: refreshToken }),
+  logout: ()                   => ApiClient.request('/auth/logout',  'POST'),
+
+  // ─ Alış Faturası Endpoint'leri ────────────────────────────────────────────
+  getAlisFaturalari: (params = {}) => ApiClient.request('/faturalar/alis?' + new URLSearchParams(params)),
+  getAlisFaturasi:   (id)          => ApiClient.request(`/faturalar/alis/${id}`),
+  createAlisFaturasi:(data)        => ApiClient.request('/faturalar/alis', 'POST', data),
+  updateAlisFaturasi:(id, data)    => ApiClient.request(`/faturalar/alis/${id}`, 'PUT', data),
+  deleteAlisFaturasi:(id)          => ApiClient.request(`/faturalar/alis/${id}`, 'DELETE'),
+
+  // ─ Satış Faturası Endpoint'leri ───────────────────────────────────────────
+  getSatisFaturalari: (params = {}) => ApiClient.request('/faturalar/satis?' + new URLSearchParams(params)),
+  getSatisFaturasi:   (id)          => ApiClient.request(`/faturalar/satis/${id}`),
+  createSatisFaturasi:(data)        => ApiClient.request('/faturalar/satis', 'POST', data),
+  updateSatisFaturasi:(id, data)    => ApiClient.request(`/faturalar/satis/${id}`, 'PUT', data),
+  deleteSatisFaturasi:(id)          => ApiClient.request(`/faturalar/satis/${id}`, 'DELETE'),
+
+  // ─ Özet ───────────────────────────────────────────────────────────────────
+  getOzet: () => ApiClient.request('/faturalar/ozet'),
+};
+
+
+// ── 2. KİMLİK DOĞRULAMA ──────────────────────────────────────────────────────
+/**
+ * handleLogin - Giriş formunu işler
+ * Gerçek API çalışmıyorsa demo modu devreye girer
+ */
+async function handleLogin() {
+  const email    = document.getElementById('emailInput').value.trim();
+  const password = document.getElementById('passwordInput').value;
+  const alertEl  = document.getElementById('loginAlert');
+
+  alertEl.innerHTML = '';
+
+  if (!email || !password) {
+    alertEl.innerHTML = '<div class="alert error">E-posta ve şifre zorunludur.</div>';
+    return;
+  }
+
+  const btn = document.querySelector('.btnPrimary');
+  btn.textContent = 'Giriş yapılıyor...';
+  btn.disabled = true;
+
+  const res = await ApiClient.login(email, password);
+
+  if (res.ok && res.data?.veri?.access_token) {
+    // Gerçek API başarılı
+    ApiClient.setToken(res.data.veri.access_token);
+    ApiClient.setUser(res.data.veri.user);
+    showDashboard(res.data.veri.user);
+  } else {
+    // Demo mod: API yokken sahte token üret
+    const demoUsers = {
+      'admin@firma.com':     { id: 1, name: 'Admin Kullanıcı',      role: 'admin',    vkn: '1234567890' },
+      'muhasebe@firma.com':  { id: 2, name: 'Muhasebe Kullanıcısı', role: 'muhasebe', vkn: '1234567890' },
+    };
+
+    if (demoUsers[email] && password === 'password123') {
+      const user = demoUsers[email];
+      // Demo JWT (gerçek değil, sadece görsel için)
+      const demoToken = 'demo.' + btoa(JSON.stringify({ user_id: user.id, exp: Date.now()/1000 + 3600 }));
+      ApiClient.setToken(demoToken);
+      ApiClient.setUser(user);
+      showDashboard(user);
+    } else {
+      alertEl.innerHTML = `<div class="alert error">${res.data?.mesaj || 'E-posta veya şifre hatalı.'}</div>`;
+      btn.textContent = 'Giriş Yap';
+      btn.disabled = false;
+    }
+  }
+}
+
+/**
+ * handleLogout - Çıkış işlemi
+ */
+async function handleLogout() {
+  await ApiClient.logout();
+  ApiClient.removeToken();
+  document.getElementById('dashboard').style.display   = 'none';
+  document.getElementById('loginScreen').style.display = 'flex';
+}
+
+/**
+ * showDashboard - Paneli göster ve kullanıcı bilgilerini doldur
+ */
+function showDashboard(user) {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('dashboard').style.display   = 'block';
+  document.getElementById('userName').textContent       = user.name;
+  document.getElementById('userRole').textContent       = user.role;
+  document.getElementById('userAvatar').textContent     = user.name[0].toUpperCase();
+  switchTab('ozet');
+}
+
+// ── 3. KULLANICI ARAYÜZÜ ─────────────────────────────────────────────────────
+
+// Mevcut sayfa durumu
+const state = {
+  activeTab:    'ozet',
+  alisFilters:  {},
+  satisFilters: {},
+  alisSayfa:    1,
+  satisSayfa:   1,
+};
+
+// Demo veriler (API bağlantısı olmadığında kullanılır)
+const demoData = {
+  alis: [
+    { id: 'AF-2024-001', fatura_no: 'GIB2024000000001', fatura_tarihi: '2024-01-15', satici_unvan: 'ABC Tedarik A.Ş.', satici_vkn: '9876543210', kdv_haric_tutar: 1100, kdv_tutari: 220, toplam_tutar: 1320, para_birimi: 'TRY', durum: 'ODENDI', belge_turu: 'EFATURA', ettn: 'e8f9a1b2-c3d4-5e6f-a7b8-c9d0e1f2a3b4', kalemler: [{aciklama:'Ofis Malzemesi',miktar:10,birim:'Adet',birim_fiyat:50,kdv_orani:20},{aciklama:'Yazıcı Kartuşu',miktar:5,birim:'Adet',birim_fiyat:120,kdv_orani:20}], notlar: 'Ocak ayı ofis alımları' },
+    { id: 'AF-2024-002', fatura_no: 'GIB2024000000045', fatura_tarihi: '2024-02-01', satici_unvan: 'XYZ Bilişim Ltd.', satici_vkn: '5432109876', kdv_haric_tutar: 5000, kdv_tutari: 1000, toplam_tutar: 6000, para_birimi: 'TRY', durum: 'BEKLIYOR', belge_turu: 'EFATURA', ettn: 'b2c3d4e5-f6a7-b8c9-d0e1-f2a3b4c5d6e7', kalemler: [{aciklama:'Yazılım Lisansı',miktar:1,birim:'Adet',birim_fiyat:5000,kdv_orani:20}], notlar: '' },
+    { id: 'AF-2024-003', fatura_no: 'GIB2024000000078', fatura_tarihi: '2024-02-20', satici_unvan: 'Kırtasiye Dünyası', satici_vkn: '1122334455', kdv_haric_tutar: 1300, kdv_tutari: 260, toplam_tutar: 1560, para_birimi: 'TRY', durum: 'IPTAL', belge_turu: 'EARSIV', ettn: 'c4d5e6f7-a8b9-c0d1-e2f3-a4b5c6d7e8f9', kalemler: [{aciklama:'A4 Kağıt',miktar:20,birim:'Paket',birim_fiyat:45,kdv_orani:20}], notlar: 'İptal edildi' },
+  ],
+  satis: [
+    { id: 'SF-2024-001', fatura_no: 'MSF2024000000001', fatura_tarihi: '2024-01-20', alici_unvan: 'Müşteri Firma A.Ş.', alici_vkn: '6677889900', kdv_haric_tutar: 16500, kdv_tutari: 3300, toplam_tutar: 19800, para_birimi: 'TRY', durum: 'ODENDI', gonderim_durumu: 'GONDERILDI', belge_turu: 'EFATURA', ettn: 'a1b2c3d4-e5f6-a7b8-c9d0-e1f2a3b4c5d6', kalemler: [{aciklama:'Web Geliştirme',miktar:1,birim:'Adet',birim_fiyat:15000,kdv_orani:20},{aciklama:'Hosting',miktar:3,birim:'Ay',birim_fiyat:500,kdv_orani:20}], notlar: 'Q1 2024 projesi' },
+    { id: 'SF-2024-002', fatura_no: 'MSF2024000000002', fatura_tarihi: '2024-02-05', alici_unvan: 'Beta Ticaret Ltd.', alici_vkn: '3344556677', kdv_haric_tutar: 6000, kdv_tutari: 1200, toplam_tutar: 7200, para_birimi: 'TRY', durum: 'BEKLIYOR', gonderim_durumu: 'GONDERILDI', belge_turu: 'EFATURA', ettn: 'd5e6f7a8-b9c0-d1e2-f3a4-b5c6d7e8f9a0', kalemler: [{aciklama:'SEO Danışmanlık',miktar:2,birim:'Ay',birim_fiyat:3000,kdv_orani:20}], notlar: '' },
+    { id: 'SF-2024-003', fatura_no: 'MSF2024000000003', fatura_tarihi: '2024-02-28', alici_unvan: 'Ahmet Yılmaz', alici_vkn: '99887766554', kdv_haric_tutar: 25000, kdv_tutari: 5000, toplam_tutar: 30000, para_birimi: 'TRY', durum: 'BEKLIYOR', gonderim_durumu: 'KUYRUKTA', belge_turu: 'EARSIV', ettn: 'e6f7a8b9-c0d1-e2f3-a4b5-c6d7e8f9a0b1', kalemler: [{aciklama:'Mobil Uygulama',miktar:1,birim:'Proje',birim_fiyat:25000,kdv_orani:20}], notlar: 'iOS ve Android' },
+  ],
+};
+
+
+/**
+ * switchTab - Sekme değiştir
+ */
+function switchTab(tab) {
+  state.activeTab = tab;
+
+  // Aktif nav öğesini güncelle
+  document.querySelectorAll('.navItem').forEach(el => el.classList.remove('active'));
+  const navEl = document.getElementById('nav-' + tab);
+  if (navEl) navEl.classList.add('active');
+
+  // İçeriği render et
+  const content = document.getElementById('mainContent');
+  if (tab === 'ozet')  renderOzet(content);
+  if (tab === 'alis')  renderFaturaListesi(content, 'alis');
+  if (tab === 'satis') renderFaturaListesi(content, 'satis');
+  if (tab === 'api')   renderApiTest(content);
+}
+
+
+/**
+ * renderOzet - Genel özet ekranı
+ */
+async function renderOzet(container) {
+  container.innerHTML = '<div class="loading"><div class="spinner"></div>Yükleniyor...</div>';
+
+  // API'den özet al (başarısız olursa demo verilerden hesapla)
+  let ozet;
+  const res = await ApiClient.getOzet();
+
+  if (res.ok && res.data?.veri) {
+    ozet = res.data.veri;
+  } else {
+    // Demo verilerden hesapla
+    const alisToplam  = demoData.alis.reduce((s, f) => s + f.toplam_tutar, 0);
+    const satisToplam = demoData.satis.reduce((s, f) => s + f.toplam_tutar, 0);
+    ozet = {
+      alis:  { toplam_adet: demoData.alis.length,  toplam_tutar: alisToplam,  odendi_adet: 1, bekliyor_adet: 1, iptal_adet: 1 },
+      satis: { toplam_adet: demoData.satis.length, toplam_tutar: satisToplam, odendi_adet: 1, bekliyor_adet: 2, iptal_adet: 0 },
+      net:   { toplam_satis: satisToplam, toplam_alis: alisToplam, net_pozisyon: satisToplam - alisToplam },
+    };
+  }
+
+  const fmt = (n) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(n);
+
+  container.innerHTML = `
+    <div class="sectionHeader">
+      <h2 class="sectionTitle">📊 Genel Özet</h2>
+      <span style="font-size:.8rem;color:var(--muted)">${new Date().toLocaleDateString('tr-TR', {year:'numeric',month:'long',day:'numeric'})}</span>
+    </div>
+
+    <div class="statsGrid">
+      <div class="statCard">
+        <div class="label">📥 Alış Toplam</div>
+        <div class="value" style="color:#f87171">${fmt(ozet.alis.toplam_tutar)}</div>
+        <div class="sub">${ozet.alis.toplam_adet} fatura • ${ozet.alis.odendi_adet} ödendi</div>
+      </div>
+      <div class="statCard">
+        <div class="label">📤 Satış Toplam</div>
+        <div class="value" style="color:#4ade80">${fmt(ozet.satis.toplam_tutar)}</div>
+        <div class="sub">${ozet.satis.toplam_adet} fatura • ${ozet.satis.odendi_adet} ödendi</div>
+      </div>
+      <div class="statCard">
+        <div class="label">💰 Net Pozisyon</div>
+        <div class="value" style="color:${ozet.net.net_pozisyon >= 0 ? '#4ade80' : '#f87171'}">${fmt(ozet.net.net_pozisyon)}</div>
+        <div class="sub">Satış − Alış</div>
+      </div>
+      <div class="statCard">
+        <div class="label">⏳ Bekleyen Faturalar</div>
+        <div class="value" style="color:#fbbf24">${ozet.alis.bekliyor_adet + ozet.satis.bekliyor_adet}</div>
+        <div class="sub">${ozet.alis.bekliyor_adet} alış • ${ozet.satis.bekliyor_adet} satış</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem">
+      <!-- Son Alış Faturaları -->
+      <div>
+        <div class="sectionHeader">
+          <span class="sectionTitle" style="font-size:1rem">📥 Son Alış Faturaları</span>
+          <button class="btnDetail" onclick="switchTab('alis')">Tümünü Gör →</button>
+        </div>
+        <div class="tableWrap">
+          <table>
+            <thead><tr><th>Satıcı</th><th>Tutar</th><th>Durum</th></tr></thead>
+            <tbody>
+              ${demoData.alis.map(f => `
+                <tr>
+                  <td>
+                    <div style="font-weight:500">${f.satici_unvan}</div>
+                    <div style="font-size:.75rem;color:var(--muted)">${f.fatura_no}</div>
+                  </td>
+                  <td style="font-weight:600">${fmt(f.toplam_tutar)}</td>
+                  <td>${durumBadge(f.durum)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Son Satış Faturaları -->
+      <div>
+        <div class="sectionHeader">
+          <span class="sectionTitle" style="font-size:1rem">📤 Son Satış Faturaları</span>
+          <button class="btnDetail" onclick="switchTab('satis')">Tümünü Gör →</button>
+        </div>
+        <div class="tableWrap">
+          <table>
+            <thead><tr><th>Alıcı</th><th>Tutar</th><th>Durum</th></tr></thead>
+            <tbody>
+              ${demoData.satis.map(f => `
+                <tr>
+                  <td>
+                    <div style="font-weight:500">${f.alici_unvan}</div>
+                    <div style="font-size:.75rem;color:var(--muted)">${f.fatura_no}</div>
+                  </td>
+                  <td style="font-weight:600">${fmt(f.toplam_tutar)}</td>
+                  <td>${gonderimBadge(f.gonderim_durumu)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+
+/**
+ * renderFaturaListesi - Alış veya Satış fatura tablosunu render et
+ */
+async function renderFaturaListesi(container, tip) {
+  container.innerHTML = '<div class="loading"><div class="spinner"></div>Faturalar yükleniyor...</div>';
+
+  const isAlis = tip === 'alis';
+  const params = isAlis ? state.alisFilters : state.satisFilters;
+  params.sayfa = isAlis ? state.alisSayfa : state.satisSayfa;
+  params.limit = 10;
+
+  // API çağrısı
+  const res = isAlis
+    ? await ApiClient.getAlisFaturalari(params)
+    : await ApiClient.getSatisFaturalari(params);
+
+  // Demo veriye geri dön (API çalışmıyorsa)
+  let faturalar = demoData[tip];
+  let sayfalama = { toplam: demoData[tip].length, mevcut_sayfa: 1, toplam_sayfa: 1, limit: 10 };
+
+  if (res.ok && res.data?.veri?.faturalar) {
+    faturalar = res.data.veri.faturalar;
+    sayfalama = res.data.veri.sayfalama;
+  }
+
+  const fmt = (n) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(n);
+
+  const saticiAlici = isAlis
+    ? (f) => `<div style="font-weight:500">${f.satici_unvan}</div><div style="font-size:.75rem;color:var(--muted)">VKN: ${f.satici_vkn}</div>`
+    : (f) => `<div style="font-weight:500">${f.alici_unvan}</div><div style="font-size:.75rem;color:var(--muted)">VKN/TC: ${f.alici_vkn}</div>`;
+
+  container.innerHTML = `
+    <div class="sectionHeader">
+      <h2 class="sectionTitle">${isAlis ? '📥 Alış Faturaları' : '📤 Satış Faturaları'}</h2>
+      <span style="font-size:.83rem;color:var(--muted)">Toplam: <strong style="color:var(--text)">${sayfalama.toplam}</strong> fatura</span>
+    </div>
+
+    <!-- Filtreler -->
+    <div class="filters">
+      <input class="filterInput" id="aramaInput" placeholder="Fatura No veya Firma Ara..." style="flex:1;min-width:160px"
+        value="${params.arama || ''}" onkeydown="if(event.key==='Enter')applyFilters('${tip}')">
+      <select class="filterSelect" id="durumSelect">
+        <option value="">Tüm Durumlar</option>
+        <option value="BEKLIYOR" ${params.durum==='BEKLIYOR'?'selected':''}>⏳ Bekliyor</option>
+        <option value="ODENDI"   ${params.durum==='ODENDI'?'selected':''}>✅ Ödendi</option>
+        <option value="IPTAL"    ${params.durum==='IPTAL'?'selected':''}>❌ İptal</option>
+      </select>
+      <input class="filterInput" type="date" id="tarihBasInput" value="${params.tarih_baslangic||''}" title="Başlangıç Tarihi">
+      <input class="filterInput" type="date" id="tarihBitInput" value="${params.tarih_bitis||''}" title="Bitiş Tarihi">
+      <button class="btnFilter" onclick="applyFilters('${tip}')">🔍 Filtrele</button>
+      <button class="btnFilter" style="background:transparent;border:1px solid var(--border);color:var(--muted)" 
+        onclick="clearFilters('${tip}')">Temizle</button>
+    </div>
+
+    <!-- Tablo -->
+    <div class="tableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Fatura No</th>
+            <th>${isAlis ? 'Satıcı' : 'Alıcı'}</th>
+            <th>Tarih</th>
+            <th>KDV Hariç</th>
+            <th>KDV</th>
+            <th>Toplam</th>
+            <th>Tür</th>
+            <th>Durum</th>
+            ${!isAlis ? '<th>Gönderim</th>' : ''}
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${faturalar.length === 0
+            ? `<tr><td colspan="10" style="text-align:center;padding:2rem;color:var(--muted)">Fatura bulunamadı.</td></tr>`
+            : faturalar.map(f => `
+            <tr>
+              <td>
+                <div style="font-family:monospace;font-size:.82rem">${f.fatura_no}</div>
+                <div style="font-size:.72rem;color:var(--muted)">${f.id}</div>
+              </td>
+              <td>${saticiAlici(f)}</td>
+              <td style="font-size:.85rem;color:var(--muted)">${f.fatura_tarihi}</td>
+              <td style="font-weight:500">${fmt(f.kdv_haric_tutar)}</td>
+              <td style="color:var(--muted)">${fmt(f.kdv_tutari)}</td>
+              <td style="font-weight:700">${fmt(f.toplam_tutar)}</td>
+              <td><span style="font-size:.75rem;color:var(--muted);background:#ffffff0a;padding:.15rem .45rem;border-radius:4px">${f.belge_turu}</span></td>
+              <td>${durumBadge(f.durum)}</td>
+              ${!isAlis ? `<td>${gonderimBadge(f.gonderim_durumu)}</td>` : ''}
+              <td><button class="btnDetail" onclick='showFaturaModal(${JSON.stringify(f)})'>Detay</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Sayfalama -->
+    ${sayfalama.toplam_sayfa > 1 ? `
+    <div class="pagination">
+      <span>${sayfalama.mevcut_sayfa} / ${sayfalama.toplam_sayfa} sayfa</span>
+      <button class="pgBtn" onclick="changePage('${tip}', ${sayfalama.mevcut_sayfa - 1})" 
+        ${sayfalama.mevcut_sayfa <= 1 ? 'disabled' : ''}>‹ Önceki</button>
+      <button class="pgBtn" onclick="changePage('${tip}', ${sayfalama.mevcut_sayfa + 1})" 
+        ${sayfalama.mevcut_sayfa >= sayfalama.toplam_sayfa ? 'disabled' : ''}>Sonraki ›</button>
+    </div>` : ''}`;
+}
+
+
+/**
+ * renderApiTest - API endpoint test aracı
+ */
+function renderApiTest(container) {
+  const token = ApiClient.getToken() || 'Token bulunamadı';
+
+  container.innerHTML = `
+    <div class="sectionHeader">
+      <h2 class="sectionTitle">🔌 API Referansı & Test</h2>
+    </div>
+
+    <div class="alert info">
+      Bu panel API endpoint'lerini ve token bilgisini gösterir. 
+      Gerçek bir backend çalışıyorsa aşağıdaki endpoint'leri doğrudan test edebilirsiniz.
+    </div>
+
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;margin-bottom:1.5rem">
+      <div style="font-size:.85rem;color:var(--muted);margin-bottom:.75rem;font-weight:700">🔑 Mevcut Access Token</div>
+      <div style="font-family:monospace;font-size:.75rem;word-break:break-all;color:#60a5fa;padding:.75rem;background:var(--bg);border-radius:8px">${token}</div>
+      <div style="margin-top:.75rem;font-size:.78rem;color:var(--muted)">
+        İsteklerde kullanım: <code style="background:var(--bg);padding:.1rem .4rem;border-radius:4px">Authorization: Bearer &lt;token&gt;</code>
+      </div>
+    </div>
+
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden">
+      <table style="width:100%;border-collapse:collapse;font-size:.83rem">
+        <thead>
+          <tr style="background:#ffffff06">
+            <th style="padding:.75rem 1rem;text-align:left;color:var(--muted);font-size:.72rem;text-transform:uppercase;border-bottom:1px solid var(--border)">Metod</th>
+            <th style="padding:.75rem 1rem;text-align:left;color:var(--muted);font-size:.72rem;text-transform:uppercase;border-bottom:1px solid var(--border)">Endpoint</th>
+            <th style="padding:.75rem 1rem;text-align:left;color:var(--muted);font-size:.72rem;text-transform:uppercase;border-bottom:1px solid var(--border)">Açıklama</th>
+            <th style="padding:.75rem 1rem;text-align:left;color:var(--muted);font-size:.72rem;text-transform:uppercase;border-bottom:1px solid var(--border)">Yetki</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${[
+            ['POST',   '/api/v1/auth/login',              'Giriş yap - JWT token al',             'Herkese açık'],
+            ['POST',   '/api/v1/auth/refresh',            'Access token yenile',                   'Herkese açık'],
+            ['POST',   '/api/v1/auth/logout',             'Çıkış yap',                             'Giriş gerekli'],
+            ['GET',    '/api/v1/faturalar/alis',          'Alış faturası listesi',                  'Tüm roller'],
+            ['GET',    '/api/v1/faturalar/alis/{id}',     'Tekil alış faturası',                   'Tüm roller'],
+            ['POST',   '/api/v1/faturalar/alis',          'Yeni alış faturası oluştur',             'admin, muhasebe'],
+            ['PUT',    '/api/v1/faturalar/alis/{id}',     'Alış faturası güncelle',                'admin, muhasebe'],
+            ['DELETE', '/api/v1/faturalar/alis/{id}',     'Alış faturası iptal et',                'admin'],
+            ['GET',    '/api/v1/faturalar/satis',         'Satış faturası listesi',                 'Tüm roller'],
+            ['GET',    '/api/v1/faturalar/satis/{id}',    'Tekil satış faturası',                  'Tüm roller'],
+            ['POST',   '/api/v1/faturalar/satis',         'Yeni satış faturası oluştur + GİB kuyruğu', 'admin, muhasebe'],
+            ['PUT',    '/api/v1/faturalar/satis/{id}',    'Satış faturası güncelle',               'admin, muhasebe'],
+            ['DELETE', '/api/v1/faturalar/satis/{id}',    'Satış faturası iptal et',               'admin'],
+            ['POST',   '/api/v1/faturalar/satis/{id}/iptal', 'Resmi iptal işlemi',                 'admin, muhasebe'],
+            ['GET',    '/api/v1/faturalar/ozet',          'Toplam istatistikler',                  'Tüm roller'],
+          ].map(([m, ep, desc, auth]) => {
+            const colors = { GET:'#4ade80', POST:'#60a5fa', PUT:'#fbbf24', DELETE:'#f87171' };
+            return `<tr style="border-bottom:1px solid #ffffff09">
+              <td style="padding:.65rem 1rem"><span style="font-family:monospace;font-size:.8rem;font-weight:700;color:${colors[m]}">${m}</span></td>
+              <td style="padding:.65rem 1rem;font-family:monospace;font-size:.8rem;color:var(--text)">${ep}</td>
+              <td style="padding:.65rem 1rem;font-size:.83rem;color:var(--muted)">${desc}</td>
+              <td style="padding:.65rem 1rem;font-size:.78rem;color:var(--muted)">${auth}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+
+// ── YARDIMCI FONKSİYONLAR ────────────────────────────────────────────────────
+
+/**
+ * Durum badge HTML'i oluştur
+ */
+function durumBadge(durum) {
+  const map = {
+    'ODENDI':   ['odendi',   '✓ Ödendi'],
+    'BEKLIYOR': ['bekliyor', '⏳ Bekliyor'],
+    'IPTAL':    ['iptal',    '✕ İptal'],
+  };
+  const [cls, label] = map[durum] || ['bekliyor', durum];
+  return `<span class="badge ${cls}"><span class="dot"></span>${label}</span>`;
+}
+
+/**
+ * Gönderim durum badge HTML'i
+ */
+function gonderimBadge(durum) {
+  if (!durum) return '';
+  const map = {
+    'GONDERILDI': ['gonderildi', '↗ Gönderildi'],
+    'KUYRUKTA':   ['kuyrukta',   '⌛ Kuyrukta'],
+    'HATA':       ['hata',       '⚠ Hata'],
+  };
+  const [cls, label] = map[durum] || ['kuyrukta', durum];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+/**
+ * Filtreleri uygula ve listeyi yenile
+ */
+function applyFilters(tip) {
+  const filters = {
+    arama:           document.getElementById('aramaInput')?.value || '',
+    durum:           document.getElementById('durumSelect')?.value || '',
+    tarih_baslangic: document.getElementById('tarihBasInput')?.value || '',
+    tarih_bitis:     document.getElementById('tarihBitInput')?.value || '',
+  };
+
+  // Boş değerleri kaldır
+  Object.keys(filters).forEach(k => !filters[k] && delete filters[k]);
+
+  if (tip === 'alis')  { state.alisFilters  = filters; state.alisSayfa  = 1; }
+  if (tip === 'satis') { state.satisFilters = filters; state.satisSayfa = 1; }
+
+  renderFaturaListesi(document.getElementById('mainContent'), tip);
+}
+
+/**
+ * Filtreleri temizle
+ */
+function clearFilters(tip) {
+  if (tip === 'alis')  { state.alisFilters  = {}; state.alisSayfa  = 1; }
+  if (tip === 'satis') { state.satisFilters = {}; state.satisSayfa = 1; }
+  renderFaturaListesi(document.getElementById('mainContent'), tip);
+}
+
+/**
+ * Sayfa değiştir
+ */
+function changePage(tip, yeniSayfa) {
+  if (tip === 'alis')  state.alisSayfa  = yeniSayfa;
+  if (tip === 'satis') state.satisSayfa = yeniSayfa;
+  renderFaturaListesi(document.getElementById('mainContent'), tip);
+}
+
+/**
+ * showFaturaModal - Fatura detay popup'ı
+ */
+function showFaturaModal(fatura) {
+  const fmt = (n) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(n);
+  const isAlis = fatura.fatura_tipi === 'ALIS' || fatura.satici_vkn;
+
+  const tarafLabel  = isAlis ? 'Satıcı'       : 'Alıcı';
+  const tarafUnvan  = isAlis ? fatura.satici_unvan : fatura.alici_unvan;
+  const tarafVkn    = isAlis ? fatura.satici_vkn   : fatura.alici_vkn;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modalOverlay';
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+  overlay.innerHTML = `
+    <div class="modal">
+      <div class="modalHeader">
+        <span class="modalTitle">🧾 Fatura Detayı — ${fatura.fatura_no}</span>
+        <button class="btnClose" onclick="this.closest('.modalOverlay').remove()">×</button>
+      </div>
+
+      <div class="detailGrid">
+        <div class="detailItem"><label>Fatura No</label><span style="font-family:monospace">${fatura.fatura_no}</span></div>
+        <div class="detailItem"><label>Fatura Tarihi</label><span>${fatura.fatura_tarihi}</span></div>
+        <div class="detailItem"><label>ETTN</label><span style="font-family:monospace;font-size:.78rem;color:var(--muted)">${fatura.ettn}</span></div>
+        <div class="detailItem"><label>Belge Türü</label><span>${fatura.belge_turu}</span></div>
+        <div class="detailItem"><label>${tarafLabel} Unvan</label><span>${tarafUnvan}</span></div>
+        <div class="detailItem"><label>${tarafLabel} VKN/TC</label><span style="font-family:monospace">${tarafVkn}</span></div>
+        <div class="detailItem"><label>Durum</label><span>${durumBadge(fatura.durum)}</span></div>
+        ${!isAlis ? `<div class="detailItem"><label>GİB Gönderim</label><span>${gonderimBadge(fatura.gonderim_durumu)}</span></div>` : ''}
+      </div>
+
+      <hr class="detailDivider">
+
+      <!-- Kalemler -->
+      <div style="font-size:.8rem;color:var(--muted);margin-bottom:.5rem;font-weight:700">FATURA KALEMLERİ</div>
+      <table class="kalemTable">
+        <thead>
+          <tr>
+            <th>Açıklama</th><th>Miktar</th><th>Birim</th><th>Birim Fiyat</th><th>KDV %</th><th>KDV</th><th>Toplam</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${(fatura.kalemler || []).map(k => {
+            const kalemToplam = k.miktar * k.birim_fiyat;
+            const kalemKdv    = kalemToplam * k.kdv_orani / 100;
+            return `<tr>
+              <td>${k.aciklama}</td>
+              <td>${k.miktar}</td>
+              <td>${k.birim}</td>
+              <td>${fmt(k.birim_fiyat)}</td>
+              <td>%${k.kdv_orani}</td>
+              <td>${fmt(kalemKdv)}</td>
+              <td style="font-weight:600">${fmt(kalemToplam + kalemKdv)}</td>
+            </tr>`;
+          }).join('')}
+          <tr class="totalRow">
+            <td colspan="5" style="text-align:right;color:var(--muted)">KDV Hariç Toplam</td>
+            <td colspan="2">${fmt(fatura.kdv_haric_tutar)}</td>
+          </tr>
+          <tr class="totalRow">
+            <td colspan="5" style="text-align:right;color:var(--muted)">KDV Toplam</td>
+            <td colspan="2">${fmt(fatura.kdv_tutari)}</td>
+          </tr>
+          <tr class="totalRow" style="font-size:1rem">
+            <td colspan="5" style="text-align:right;color:var(--text);font-weight:700">GENEL TOPLAM</td>
+            <td colspan="2" style="color:#4ade80">${fmt(fatura.toplam_tutar)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      ${fatura.notlar ? `
+      <hr class="detailDivider">
+      <div style="font-size:.8rem;color:var(--muted);margin-bottom:.3rem">NOTLAR</div>
+      <div style="font-size:.88rem">${fatura.notlar}</div>` : ''}
+    </div>`;
+
+  document.body.appendChild(overlay);
+}
+
+// ── BAŞLANGIÇ ──────────────────────────────────────────────────────────────
+// Sayfa yüklendiğinde mevcut token kontrolü
+window.addEventListener('load', () => {
+  const token = ApiClient.getToken();
+  const user  = ApiClient.getUser();
+
+  if (token && user) {
+    showDashboard(user);
+  }
+
+  // Enter tuşu ile giriş
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && document.getElementById('loginScreen').style.display !== 'none') {
+      handleLogin();
+    }
+  });
+});
+</script>
+</body>
+</html>

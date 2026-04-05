@@ -1,0 +1,9 @@
+RewriteEngine On
+
+# Varolan dosya veya dizin yoksa isteği index.php'ye yönlendir
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L,QSA]
+
+# Öncelikli ana dizin dosyaları
+DirectoryIndex index.html index.php

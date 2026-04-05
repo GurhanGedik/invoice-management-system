@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Veritabanı Servisi
+  postgres:
+    image: postgres:16-alpine
+    container_name: fatura_postgres
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: mydb
+      POSTGRES_INITDB_ARGS: "-E UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      # Verileri persist et
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - fatura_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d mydb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PHP + Apache Servisi
+  php_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fatura_php
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: mydb
+      DB_USER: admin
+      DB_PASS: 1234
+      DB_CHARSET: UTF8
+    ports:
+      - "80:80"
+    volumes:
+      # Kodun live değişiklik yapması için
+      - .:/var/www/html
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - fatura_network
+    working_dir: /var/www/html
+
+volumes:
+  postgres_data:
+
+networks:
+  fatura_network:
+    driver: bridge
