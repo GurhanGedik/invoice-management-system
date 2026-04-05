@@ -16,7 +16,7 @@ Windows veya Mac için [Docker Desktop](https://www.docker.com/products/docker-d
 
 Terminalda proje dizinine git:
 ```bash
-cd "C:\Users\gurha\OneDrive\Masaüstü\php case"
+cd "C:\path\to\your\project\directory"
 ```
 
 Sonra şu komutu çalıştır:
