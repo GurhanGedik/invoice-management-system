@@ -43,7 +43,7 @@ php case/
 
 ### 1) Proje Köküne Git
 ```bash
-cd "c:\Users\gurha\OneDrive\Masaüstü\php case"
+cd "C:\path\to\your\project\directory"
 ```
 
 ### 2) `.env` Dosyasını Kontrol Et
