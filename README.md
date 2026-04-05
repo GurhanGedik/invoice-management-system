@@ -16,17 +16,30 @@ php case/
 ├── config/
 │   └── config.php            ← Sadece konfigürasyon yükleyici
 │
+├── core/
+│   ├── Container.php         ← Dependency Injection container
+│   ├── ExceptionHandler.php  ← Merkezi hata yönetimi
+│   ├── Logger.php            ← Loglama sistemi
+│   ├── database/
+│   │   └── Database.php      ← Veritabanı bağlantısı (Infrastructure)
+│   └── security/
+│       └── JWT.php           ← JWT işlemleri (Security utilities)
+│
 ├── controllers/
 │   ├── AuthController.php     ← Login / refresh / logout
 │   └── FaturaController.php   ← Alış / satış fatura işlemleri
 │
+├── repositories/
+│   ├── UserRepository.php     ← Kullanıcı veri erişimi
+│   └── InvoiceRepository.php  ← Fatura veri erişimi
+│
+├── services/
+│   ├── AuthService.php        ← Kimlik doğrulama iş mantığı
+│   └── InvoiceService.php     ← Fatura iş mantığı
+│
 ├── middleware/
 │   ├── AuthMiddleware.php     ← JWT doğrulama + kullanıcı kontrolü
 │   └── RateLimiter.php        ← Basit IP bazlı istek sınırlama
-│
-├── services/
-│   ├── Database.php           ← PostgreSQL bağlantısı ve sorgular
-│   └── JWT.php                ← JWT encode / decode işlemleri
 │
 └── helpers/
     ├── Response.php           ← Standart JSON yanıt formatı

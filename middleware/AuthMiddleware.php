@@ -1,8 +1,8 @@
 <?php
 // AuthMiddleware: korumalı endpoint'ler için JWT doğrulaması ve kullanıcı kontrolü
 
-require_once __DIR__ . '/../services/JWT.php';
-require_once __DIR__ . '/../services/Database.php';
+require_once __DIR__ . '/../core/security/JWT.php';
+require_once __DIR__ . '/../core/database/Database.php';
 require_once __DIR__ . '/../helpers/Response.php';
 
 class AuthMiddleware

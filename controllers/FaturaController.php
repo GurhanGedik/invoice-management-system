@@ -21,19 +21,20 @@
  * POST   /api/v1/faturalar/satis/{id}/iptal → Fatura iptal et
  */
 
-require_once __DIR__ . '/../services/Database.php';
+require_once __DIR__ . '/../services/InvoiceService.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
 require_once __DIR__ . '/../helpers/Response.php';
 require_once __DIR__ . '/../helpers/Validator.php';
 
 class FaturaController
 {
-    // Kimliği doğrulanmış kullanıcı (AuthMiddleware'den gelir)
     private array $user;
+    private InvoiceService $invoiceService;
 
     public function __construct(array $user)
     {
         $this->user = $user;
+        $this->invoiceService = new InvoiceService();
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -72,7 +73,7 @@ class FaturaController
         $limit = min(100, max(1, (int)($_GET['limit'] ?? 10))); // Max 100 kayıt/sayfa
 
         // Veriyi al
-        $tumFaturalar = Database::getAlisFaturalari($filters);
+        $tumFaturalar = $this->invoiceService->getAlisFaturalari($this->user, $filters);
 
         // Sayfalama hesapla
         $toplam    = count($tumFaturalar);

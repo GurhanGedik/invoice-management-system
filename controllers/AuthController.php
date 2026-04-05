@@ -1,8 +1,8 @@
 <?php
 // AuthController: auth işlemleri (login / refresh / logout)
 
-require_once __DIR__ . '/../services/JWT.php';
-require_once __DIR__ . '/../services/Database.php';
+require_once __DIR__ . '/../core/security/JWT.php';
+require_once __DIR__ . '/../core/database/Database.php';
 require_once __DIR__ . '/../helpers/Response.php';
 require_once __DIR__ . '/../helpers/Validator.php';
 

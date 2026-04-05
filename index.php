@@ -29,6 +29,7 @@ require_once __DIR__ . '/init.php';
 
 // ─── Gerekli Dosyaları Yükle ────────────────────────────────────────────────
 require_once __DIR__ . '/config/config.php';
+require_once __DIR__ . '/core/ExceptionHandler.php';
 require_once __DIR__ . '/middleware/AuthMiddleware.php';
 require_once __DIR__ . '/middleware/RateLimiter.php';
 require_once __DIR__ . '/controllers/AuthController.php';

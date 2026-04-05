@@ -1,42 +1,12 @@
 <?php
-require_once __DIR__ . '/../config/config.php';
+/**
+ * InvoiceRepository - Fatura veri erişimi
+ */
 
-class Database
+require_once __DIR__ . '/../core/database/Database.php';
+
+class InvoiceRepository
 {
-    private static ?PDO $instance = null;
-
-    public static function getConnection(): PDO
-    {
-        if (self::$instance === null) {
-            $host = Config::get('DB_HOST', 'localhost');
-            $port = Config::get('DB_PORT', '5432');
-            $name = Config::get('DB_NAME', 'mydb');
-            $user = Config::get('DB_USER', 'postgres');
-            $pass = Config::get('DB_PASS', 'postgres');
-
-            $dsn = sprintf('pgsql:host=%s;port=%s;dbname=%s', $host, $port, $name);
-            self::$instance = new PDO($dsn, $user, $pass, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            ]);
-        }
-        return self::$instance;
-    }
-
-    public static function getUserByEmail(string $email): ?array
-    {
-        $stmt = self::getConnection()->prepare('SELECT * FROM users WHERE email = :email');
-        $stmt->execute(['email' => $email]);
-        return $stmt->fetch() ?: null;
-    }
-
-    public static function getUserById(int $id): ?array
-    {
-        $stmt = self::getConnection()->prepare('SELECT * FROM users WHERE id = :id');
-        $stmt->execute(['id' => $id]);
-        return $stmt->fetch() ?: null;
-    }
-
     public static function getAlisFaturalari(array $filters = []): array
     {
         $sql = 'SELECT * FROM alis_faturalari WHERE 1=1';
@@ -60,14 +30,14 @@ class Database
         }
 
         $sql .= ' ORDER BY fatura_tarihi DESC, olusturma_tarihi DESC';
-        $stmt = self::getConnection()->prepare($sql);
+        $stmt = Database::getConnection()->prepare($sql);
         $stmt->execute($params);
         return array_map([self::class, 'normalizeFaturaRow'], $stmt->fetchAll());
     }
 
     public static function getAlisFaturasiById(string $id): ?array
     {
-        $stmt = self::getConnection()->prepare('SELECT * FROM alis_faturalari WHERE id = :id');
+        $stmt = Database::getConnection()->prepare('SELECT * FROM alis_faturalari WHERE id = :id');
         $stmt->execute(['id' => $id]);
         $fatura = $stmt->fetch();
         return $fatura ? self::normalizeFaturaRow($fatura) : null;
@@ -96,45 +66,20 @@ class Database
         }
 
         $sql .= ' ORDER BY fatura_tarihi DESC, olusturma_tarihi DESC';
-        $stmt = self::getConnection()->prepare($sql);
+        $stmt = Database::getConnection()->prepare($sql);
         $stmt->execute($params);
         return array_map([self::class, 'normalizeFaturaRow'], $stmt->fetchAll());
     }
 
     public static function getSatisFaturasiById(string $id): ?array
     {
-        $stmt = self::getConnection()->prepare('SELECT * FROM satis_faturalari WHERE id = :id');
+        $stmt = Database::getConnection()->prepare('SELECT * FROM satis_faturalari WHERE id = :id');
         $stmt->execute(['id' => $id]);
         $fatura = $stmt->fetch();
         return $fatura ? self::normalizeFaturaRow($fatura) : null;
     }
 
-    public static function getOzetIstatistikler(): array
-    {
-        $alisStmt = self::getConnection()->query(
-            "SELECT 
-                COUNT(*) AS toplam_adet,
-                COALESCE(SUM(toplam_tutar), 0) AS toplam_tutar,
-                COUNT(*) FILTER (WHERE durum = 'ODENDI') AS odendi_adet,
-                COUNT(*) FILTER (WHERE durum = 'BEKLIYOR') AS bekliyor_adet,
-                COUNT(*) FILTER (WHERE durum = 'IPTAL') AS iptal_adet
-            FROM alis_faturalari"
-        );
-        $satisStmt = self::getConnection()->query(
-            "SELECT 
-                COUNT(*) AS toplam_adet,
-                COALESCE(SUM(toplam_tutar), 0) AS toplam_tutar,
-                COUNT(*) FILTER (WHERE durum = 'ODENDI') AS odendi_adet,
-                COUNT(*) FILTER (WHERE durum = 'BEKLIYOR') AS bekliyor_adet,
-                COUNT(*) FILTER (WHERE durum = 'IPTAL') AS iptal_adet
-            FROM satis_faturalari"
-        );
-
-        return [
-            'alis'  => $alisStmt->fetch(),
-            'satis' => $satisStmt->fetch(),
-        ];
-    }
+    // Diğer CRUD metodları buraya eklenebilir
 
     private static function normalizeFaturaRow(array $row): array
     {
